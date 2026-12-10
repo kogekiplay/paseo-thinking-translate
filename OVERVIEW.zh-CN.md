@@ -6,7 +6,7 @@
 
 所有翻译请求均在宿主机守护进程中执行。相同的并发请求会自动合并去重，超长思考内容会按段落边界分块翻译，译文同时保存在内存与宿主机磁盘缓存中，重新打开历史会话时可直接命中缓存。
 
-若同时安装了 Vivid Activity，本插件会读取其折叠与展开偏好，并在支持思考展开插槽（`paseo.vividActivity.reasoningBodySlot.v1`）时自动嵌入其思考详情区，完整保留 Vivid 的轮次折叠、紫色大脑行头、耗时计时与编号步骤轨道。关闭本插件总开关后，会立即注销转换器与插槽提供者，无缝恢复 Paseo 原生或 Vivid Activity 默认渲染。
+本插件同时支持中立的通用思考渲染插槽（`paseo.reasoningBodySlot.v1`，供 Better Paseo 等时间线插件接入）与 Vivid Activity 专用插槽（`paseo.vividActivity.reasoningBodySlot.v1`）。当 Better Paseo 开启时间线增强并托管 `paseo.reasoningBodySlot.v1` 时，本插件会自动嵌入 Better Paseo 的思考卡片与右侧窄栏摘要卡片并让渡独立转换器；若同时安装了 Vivid Activity，本插件会读取其折叠与展开偏好，并在支持 `paseo.vividActivity.reasoningBodySlot.v1` 时自动嵌入其思考详情区，完整保留 Vivid 的轮次折叠、紫色大脑行头、耗时计时与编号步骤轨道。关闭本插件总开关后，会立即注销转换器与两个插槽提供者，无缝恢复 Paseo 原生、Better Paseo 或 Vivid Activity 默认渲染。
 
 ## 配置与环境要求
 
@@ -39,6 +39,6 @@ API 密钥仅保存在宿主机本地私密文件（`~/.paseo/plugin-data/paseo-
 
 执行翻译时，守护进程会将思考文本发送到你配置的翻译服务端点。翻译多段思考内容时（包括段落稳定模式、思考结束后多段翻译及实时流式模式），向通用大语言模型请求会附带少量前文上下文（不超过 240 字）以保持术语连贯；混元翻译模型（Hunyuan-MT）模板与 Google 免费翻译不发送前文上下文。点击「测试连接」时会向目标端点发送固定的简短示例句以验证连通性。使用 Google 免费翻译时，原文会通过 GET 查询参数发送。本地缓存文件保存在宿主机的 `~/.paseo/plugin-data/paseo-thinking-translate/cache.json`（`0600` 权限）。
 
-为了与 Vivid Activity 协同折叠和展开行为，服务端会只读访问 `~/.paseo/config.json` 与 `~/.paseo/plugin-settings/vivid-activity/display.json`，并通过 Paseo SDK 查询当前智能体的投影时间线以识别已折叠轮次。上述本机配置与时间线索引数据均仅在本地使用，不会发送到任何外部服务。
+为了与时间线增强插件协同工作，服务端会只读访问 `~/.paseo/config.json`、`~/.paseo/plugin-settings/vivid-activity/display.json` 以及 `~/.paseo/plugin-settings/better-paseo/presentation.json`，并通过 Paseo SDK 查询当前智能体的投影时间线以识别 Vivid Activity 已折叠轮次。上述本机配置与时间线索引数据均仅在本地使用，不会发送到任何外部服务。
 
 插件仅处理思考过程条目，不修改用户消息、助手回复或工具调用。

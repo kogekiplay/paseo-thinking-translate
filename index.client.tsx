@@ -14,6 +14,7 @@ import { EmbeddedThinkingBody } from "./client/embedded-thinking-body.tsx";
 import { messages } from "./client/messages.ts";
 import {
   canUseSlotForInstance,
+  getNeutralReasoningBodySlotRegistry,
   getReasoningBodySlotRegistry,
   trackLocalSlotInstance,
   type ReasoningBodySlotProps,
@@ -62,6 +63,7 @@ export default function contribute(client: PluginClientContext) {
   };
 
   const slotRegistry = getReasoningBodySlotRegistry();
+  const neutralSlotRegistry = getNeutralReasoningBodySlotRegistry();
   const runtime = createClientRuntime(client, { onFoldKeysChanged: nudge });
   const untrackLocalInstance = trackLocalSlotInstance(
     PROVIDER_ID,
@@ -80,6 +82,23 @@ export default function contribute(client: PluginClientContext) {
   const BoundEmbeddedThinkingBody = (props: ReasoningBodySlotProps) => {
     if (
       !canUseSlotForInstance(slotRegistry, {
+        providerId: PROVIDER_ID,
+        hostId: runtime.hostId,
+        instanceId: runtime.instanceId,
+      })
+    ) {
+      return props.renderDefault();
+    }
+    return (
+      <ClientRuntimeProvider runtime={runtime}>
+        <EmbeddedThinkingBody {...props} />
+      </ClientRuntimeProvider>
+    );
+  };
+
+  const BoundNeutralEmbeddedThinkingBody = (props: ReasoningBodySlotProps) => {
+    if (
+      !canUseSlotForInstance(neutralSlotRegistry, {
         providerId: PROVIDER_ID,
         hostId: runtime.hostId,
         instanceId: runtime.instanceId,
@@ -119,12 +138,16 @@ export default function contribute(client: PluginClientContext) {
   // - When vivid-activity hosts the reasoning body slot safely for this instance and
   //   respectVividFold is on, mount EmbeddedThinkingBody inside Vivid's slot and unregister
   //   our standalone transformer so Vivid keeps native turn folding and step rails.
-  // - When Vivid slot is unavailable (including multi-host v1 fallback) or respectVividFold
-  //   is off, register our host-isolated standalone transformer and render ThinkingCard.
+  // - When a neutral host (such as Better Paseo) hosts `paseo.reasoningBodySlot.v1` safely for
+  //   this instance, mount EmbeddedThinkingBody inside the neutral slot and yield our
+  //   standalone transformer regardless of respectVividFold.
+  // - When neither slot is active (including multi-host v1 fallback), register our
+  //   host-isolated standalone transformer and render ThinkingCard.
   const syncController = createContributionSyncController({
     getValues: () => runtime.settingsStore.getSnapshot().values,
     isLoaded: () => runtime.settingsStore.getSnapshot().loaded,
     slotRegistry,
+    neutralSlotRegistry,
     providerId: PROVIDER_ID,
     hostId: runtime.hostId,
     instanceId: runtime.instanceId,
@@ -135,6 +158,14 @@ export default function contribute(client: PluginClientContext) {
         hostId: runtime.hostId,
         instanceId: runtime.instanceId,
         Component: BoundEmbeddedThinkingBody,
+      }),
+    registerNeutralSlotProvider: () =>
+      neutralSlotRegistry.registerProvider({
+        id: PROVIDER_ID,
+        priority: 10,
+        hostId: runtime.hostId,
+        instanceId: runtime.instanceId,
+        Component: BoundNeutralEmbeddedThinkingBody,
       }),
     registerTransformer: () =>
       client.addTimelineTransformer({

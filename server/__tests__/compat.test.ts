@@ -1,34 +1,52 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import type { VividCompatStatus } from "../../shared/contracts.ts";
+import { VividCompatStatusSchema, type VividCompatStatus } from "../../shared/contracts.ts";
 import { reasoningFoldKey } from "../../shared/text.ts";
 import { computeFoldedReasoningKeys, handleCompatFoldKeys, readVividCompatStatus } from "../compat.ts";
 
+const unavailableVivid: VividCompatStatus = {
+  vividInstalled: false, vividFoldEnabled: false, vividTakeoverScope: null, vividThinkingExpansion: null,
+};
+const unavailableBetterPaseo = {
+  betterPaseoInstalled: false, betterPaseoChatEnabled: false, betterPaseoTimelineLevel: null,
+};
 const installed: VividCompatStatus = {
   vividInstalled: true, vividFoldEnabled: true, vividTakeoverScope: "all", vividThinkingExpansion: "latest",
+  ...unavailableBetterPaseo,
 };
-const unavailable: VividCompatStatus = {
-  vividInstalled: false, vividFoldEnabled: false, vividTakeoverScope: null, vividThinkingExpansion: null,
+const unavailable = { ...unavailableVivid, ...unavailableBetterPaseo };
+const defaultBetterPaseo = {
+  betterPaseoInstalled: true, betterPaseoChatEnabled: true, betterPaseoTimelineLevel: "standard",
 };
 
 async function configFixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "thinking-translate-compat-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const displayDirectory = join(root, "plugin-settings", "vivid-activity");
+  const presentationDirectory = join(root, "plugin-settings", "better-paseo");
+  const presentationPath = join(presentationDirectory, "presentation.json");
   await mkdir(displayDirectory, { recursive: true });
+  await mkdir(presentationDirectory, { recursive: true });
   return {
     root,
     config: (value: unknown) => writeFile(join(root, "config.json"), JSON.stringify(value)),
     display: (value: unknown) => writeFile(join(displayDirectory, "display.json"), JSON.stringify(value)),
     displayPath: join(displayDirectory, "display.json"),
+    presentation: (value: unknown) => writeFile(presentationPath, JSON.stringify(value)),
+    presentationPath,
   };
 }
 
 const source = { source: "directory", path: "/fixture/vivid-activity" };
+const betterPaseoSource = { source: "directory", path: "/fixture/better-paseo" };
+
+test("the compatibility schema supplies Better Paseo defaults for legacy Vivid-only status", () => {
+  assert.deepEqual(VividCompatStatusSchema.parse(unavailableVivid), unavailable);
+});
 
 test("reads Paseo's keyed plugin configuration and the v1 display envelope", async (t) => {
   const fixture = await configFixture(t);
@@ -37,10 +55,12 @@ test("reads Paseo's keyed plugin configuration and the v1 display envelope", asy
   await fixture.display({ version: 1, values: { takeover: "reasoning", fold: false, expansion: { thinking: "always", shell: "never" } } });
   assert.deepEqual(readVividCompatStatus(fixture.root), {
     vividInstalled: true, vividFoldEnabled: false, vividTakeoverScope: "reasoning", vividThinkingExpansion: "always",
+    ...unavailableBetterPaseo,
   });
   await fixture.display({ version: 1, values: { takeover: "off", fold: true, expansion: { thinking: "failures" } } });
   assert.deepEqual(readVividCompatStatus(fixture.root), {
     vividInstalled: true, vividFoldEnabled: false, vividTakeoverScope: "off", vividThinkingExpansion: "never",
+    ...unavailableBetterPaseo,
   });
 });
 
@@ -79,6 +99,92 @@ test("returns no active folding when stored display settings are invalid or from
   assert.deepEqual(readVividCompatStatus(fixture.root), invalidDisplay);
   await writeFile(join(fixture.root, "config.json"), "{broken json");
   assert.deepEqual(readVividCompatStatus(fixture.root), unavailable);
+});
+
+test("ignores Better Paseo settings when the plugin is absent, disabled, or plugins are not enabled", async (t) => {
+  const fixture = await configFixture(t);
+  await fixture.presentation({ version: 1, values: { chatEnabled: true, timelineLevel: "detailed" } });
+  for (const config of [
+    { pluginsEnabled: true, plugins: {} },
+    { pluginsEnabled: true, plugins: [{ id: "other-plugin", ...betterPaseoSource }] },
+    { pluginsEnabled: true, plugins: { "better-paseo": { ...betterPaseoSource, enabled: false } } },
+    { pluginsEnabled: true, plugins: [{ pluginId: "better-paseo", ...betterPaseoSource, disabled: true }] },
+    { pluginsEnabled: false, plugins: { "better-paseo": betterPaseoSource } },
+    { pluginsEnabled: "true", plugins: { "better-paseo": betterPaseoSource } },
+  ]) {
+    await fixture.config(config);
+    assert.deepEqual(readVividCompatStatus(fixture.root), unavailable, JSON.stringify(config));
+  }
+});
+
+test("uses Better Paseo defaults for missing settings, null values and omitted fields", async (t) => {
+  const fixture = await configFixture(t);
+  await fixture.config({ pluginsEnabled: true, plugins: [{ pluginId: "better-paseo", ...betterPaseoSource }] });
+  const expected = { ...unavailableVivid, ...defaultBetterPaseo };
+  assert.deepEqual(readVividCompatStatus(fixture.root), expected);
+  await assert.rejects(stat(fixture.presentationPath), { code: "ENOENT" });
+
+  for (const values of [null, {}, { timelineLevel: "detailed" }, { chatEnabled: false }]) {
+    await fixture.presentation({ version: 1, values });
+    assert.deepEqual(readVividCompatStatus(fixture.root), {
+      ...expected,
+      betterPaseoChatEnabled: values?.chatEnabled ?? true,
+      betterPaseoTimelineLevel: values?.timelineLevel ?? "standard",
+    });
+  }
+});
+
+test("reads all Better Paseo timeline levels and preserves disabled chat while ignoring extra fields", async (t) => {
+  const fixture = await configFixture(t);
+  await fixture.config({ pluginsEnabled: true, plugins: { "better-paseo": betterPaseoSource } });
+  for (const { chatEnabled, timelineLevel } of [
+    { chatEnabled: true, timelineLevel: "detailed" },
+    { chatEnabled: true, timelineLevel: "simple" },
+    { chatEnabled: true, timelineLevel: "standard" },
+    { chatEnabled: false, timelineLevel: "detailed" },
+  ]) {
+    await fixture.presentation({
+      version: 1, metadata: {}, values: { chatEnabled, timelineLevel, otherSetting: { enabled: true } },
+    });
+    assert.deepEqual(readVividCompatStatus(fixture.root), {
+      ...unavailableVivid, betterPaseoInstalled: true,
+      betterPaseoChatEnabled: chatEnabled, betterPaseoTimelineLevel: timelineLevel,
+    });
+  }
+});
+
+test("keeps Better Paseo installed but reports unknown preferences for invalid or unreadable settings", async (t) => {
+  const fixture = await configFixture(t);
+  await fixture.config({ pluginsEnabled: true, plugins: { "better-paseo": betterPaseoSource } });
+  const invalidPresentation = { ...unavailable, betterPaseoInstalled: true };
+  for (const presentation of [
+    { version: 2, values: null }, { version: 1 }, { version: 1, values: [] },
+    { version: 1, values: { chatEnabled: "true" } },
+    { version: 1, values: { timelineLevel: "unknown" } },
+  ]) {
+    await fixture.presentation(presentation);
+    assert.deepEqual(readVividCompatStatus(fixture.root), invalidPresentation, JSON.stringify(presentation));
+  }
+  await writeFile(fixture.presentationPath, "{broken json");
+  assert.deepEqual(readVividCompatStatus(fixture.root), invalidPresentation);
+  await rm(fixture.presentationPath);
+  await mkdir(fixture.presentationPath);
+  assert.deepEqual(readVividCompatStatus(fixture.root), invalidPresentation);
+});
+
+test("reports Vivid Activity and Better Paseo independently when both are enabled", async (t) => {
+  const fixture = await configFixture(t);
+  await fixture.config({ pluginsEnabled: true, plugins: [
+    { id: "vivid-activity", ...source }, { id: "better-paseo", ...betterPaseoSource },
+  ] });
+  await fixture.display({ version: 1, values: { takeover: "reasoning", expansion: { thinking: "always" } } });
+  await fixture.presentation({ version: 1, values: { timelineLevel: "simple" } });
+  const vivid = { ...installed, vividTakeoverScope: "reasoning", vividThinkingExpansion: "always" };
+  assert.deepEqual(readVividCompatStatus(fixture.root), {
+    ...vivid, ...defaultBetterPaseo, betterPaseoTimelineLevel: "simple",
+  });
+  await fixture.presentation({ version: 2, values: {} });
+  assert.deepEqual(readVividCompatStatus(fixture.root), { ...vivid, betterPaseoInstalled: true });
 });
 
 const keys = (...texts: string[]) => texts.map(reasoningFoldKey);

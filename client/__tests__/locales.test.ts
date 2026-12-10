@@ -100,4 +100,38 @@ describe("client locale resources (en.json & zh-CN.json)", () => {
     assert.deepEqual(extractPlaceholders(en.get("card.retryFailedAction") ?? ""), []);
     assert.deepEqual(extractPlaceholders(zhCN.get("card.retryFailedAction") ?? ""), []);
   });
+
+  it("includes Better Paseo compatibility status keys with matching placeholders", () => {
+    const requiredKeys = [
+      "settings.display.betterPaseoStatusLabel",
+      "settings.display.betterPaseoStatusConnected",
+      "settings.display.betterPaseoStatusConnectedNoLevel",
+      "settings.display.betterPaseoStatusSlotRequired",
+      "settings.display.betterPaseoStatusInactive",
+      "settings.display.betterPaseoLevelSimple",
+      "settings.display.betterPaseoLevelStandard",
+      "settings.display.betterPaseoLevelDetailed",
+    ];
+    for (const requiredKey of requiredKeys) {
+      const enVal = en.get(requiredKey);
+      const zhVal = zhCN.get(requiredKey);
+      assert.ok(enVal && enVal.trim().length > 0, `Missing/empty en.json key: ${requiredKey}`);
+      assert.ok(zhVal && zhVal.trim().length > 0, `Missing/empty zh-CN.json key: ${requiredKey}`);
+    }
+
+    assert.deepEqual(
+      extractPlaceholders(en.get("settings.display.betterPaseoStatusConnected") ?? ""),
+      ["level"],
+    );
+    assert.deepEqual(
+      extractPlaceholders(zhCN.get("settings.display.betterPaseoStatusConnected") ?? ""),
+      ["level"],
+    );
+    for (const keyWithoutVars of requiredKeys.filter(
+      (k) => k !== "settings.display.betterPaseoStatusConnected",
+    )) {
+      assert.deepEqual(extractPlaceholders(en.get(keyWithoutVars) ?? ""), []);
+      assert.deepEqual(extractPlaceholders(zhCN.get(keyWithoutVars) ?? ""), []);
+    }
+  });
 });

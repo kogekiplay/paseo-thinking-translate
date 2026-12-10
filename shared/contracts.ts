@@ -238,8 +238,12 @@ export const VividCompatStatusSchema = z.object({
   vividFoldEnabled: z.boolean(),
   vividTakeoverScope: z.enum(["all", "reasoning", "off"]).nullable(),
   vividThinkingExpansion: z.enum(["latest", "never", "always"]).nullable(),
+  betterPaseoInstalled: z.boolean().default(false),
+  betterPaseoChatEnabled: z.boolean().default(false),
+  betterPaseoTimelineLevel: z.enum(["simple", "standard", "detailed"]).nullable().default(null),
 });
-export type VividCompatStatus = z.infer<typeof VividCompatStatusSchema>;
+// Older consumers can still construct a Vivid-only status. Parsing fills in the defaults.
+export type VividCompatStatus = z.input<typeof VividCompatStatusSchema>;
 
 export const compatStatusRpc = defineRpc({
   name: "compat.status",

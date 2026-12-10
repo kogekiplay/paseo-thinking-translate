@@ -8,7 +8,9 @@ import {
 import {
   allocateSlotInstanceId,
   canUseSlotForInstance,
+  getNeutralReasoningBodySlotRegistry,
   getReasoningBodySlotRegistry,
+  NEUTRAL_REASONING_BODY_SLOT_SYMBOL,
   REASONING_BODY_SLOT_SYMBOL,
   SLOT_INSTANCES_SYMBOL,
   trackLocalSlotInstance,
@@ -26,6 +28,7 @@ const DummyComponent = () => null;
 function clearGlobalRegistry(): void {
   const hostGlobal = globalThis as Record<PropertyKey, unknown>;
   delete hostGlobal[REASONING_BODY_SLOT_SYMBOL];
+  delete hostGlobal[NEUTRAL_REASONING_BODY_SLOT_SYMBOL];
   delete hostGlobal[SLOT_INSTANCES_SYMBOL];
 }
 
@@ -309,6 +312,36 @@ describe("client/reasoning-slot.ts cross-plugin slot registry", () => {
 
     removeA();
     releaseHostA();
+  });
+
+  it("keeps the neutral reasoningBodySlot.v1 registry isolated from vivid-activity's slot symbol", () => {
+    assert.equal(NEUTRAL_REASONING_BODY_SLOT_SYMBOL, Symbol.for("paseo.reasoningBodySlot.v1"));
+    assert.notEqual(NEUTRAL_REASONING_BODY_SLOT_SYMBOL, REASONING_BODY_SLOT_SYMBOL);
+
+    const vividReg = getReasoningBodySlotRegistry();
+    const neutralReg1 = getNeutralReasoningBodySlotRegistry();
+    const neutralReg2 = getNeutralReasoningBodySlotRegistry();
+
+    assert.equal(neutralReg1, neutralReg2);
+    assert.notEqual(neutralReg1, vividReg);
+    assert.equal(neutralReg1.version, 1);
+
+    const releaseNeutralHost = neutralReg1.registerHost("better-paseo");
+    const removeNeutralProvider = neutralReg1.registerProvider({
+      id: "paseo-thinking-translate",
+      priority: 10,
+      Component: DummyComponent,
+    });
+
+    assert.equal(neutralReg1.hasActiveHost(), true);
+    assert.equal(neutralReg1.getActiveProvider()?.id, "paseo-thinking-translate");
+    assert.equal(vividReg.hasActiveHost(), false);
+    assert.equal(vividReg.getActiveProvider(), null);
+
+    removeNeutralProvider();
+    releaseNeutralHost();
+    assert.equal(neutralReg1.hasActiveHost(), false);
+    assert.equal(neutralReg1.getActiveProvider(), null);
   });
 });
 
@@ -840,6 +873,202 @@ describe("client/contribution-sync.ts reentrancy & lifecycle", () => {
     untrackA();
     assert.equal(legacyRegistry.getActiveProvider(), null);
     releaseLegacyVivid();
+  });
+
+  it("coordinates neutralSlotRegistry host takeover/release independently of respectVividFold", () => {
+    const vividRegistry = getReasoningBodySlotRegistry();
+    const neutralRegistry = getNeutralReasoningBodySlotRegistry();
+    let settings: DynamicContributionSettings = {
+      enabled: true,
+      respectVividFold: true,
+      showComposerToggle: false,
+    };
+
+    let vividProviderActive = false;
+    let neutralProviderActive = false;
+    let transformerActive = false;
+
+    const controller = createContributionSyncController({
+      getValues: () => settings,
+      slotRegistry: vividRegistry,
+      neutralSlotRegistry: neutralRegistry,
+      providerId: "paseo-thinking-translate",
+      registerSlotProvider: () => {
+        vividProviderActive = true;
+        const remove = vividRegistry.registerProvider({
+          id: "paseo-thinking-translate",
+          priority: 10,
+          Component: DummyComponent,
+        });
+        return () => {
+          vividProviderActive = false;
+          remove();
+        };
+      },
+      registerNeutralSlotProvider: () => {
+        neutralProviderActive = true;
+        const remove = neutralRegistry.registerProvider({
+          id: "paseo-thinking-translate",
+          priority: 10,
+          Component: DummyComponent,
+        });
+        return () => {
+          neutralProviderActive = false;
+          remove();
+        };
+      },
+      registerTransformer: () => {
+        transformerActive = true;
+        return () => {
+          transformerActive = false;
+        };
+      },
+      registerComposerItem: () => () => {},
+      nudge: () => {},
+    });
+
+    // Neither host active -> both providers registered and standalone transformer active
+    controller.sync();
+    assert.equal(vividProviderActive, true);
+    assert.equal(neutralProviderActive, true);
+    assert.equal(transformerActive, true);
+    assert.equal(controller.hasActiveTransformer(), true);
+
+    // Better Paseo registers neutral host -> standalone transformer yields immediately
+    const releaseBetterPaseo = neutralRegistry.registerHost("better-paseo");
+    assert.equal(neutralRegistry.hasActiveHost(), true);
+    assert.equal(transformerActive, false);
+    assert.equal(controller.hasActiveTransformer(), false);
+
+    // Turning respectVividFold off does NOT disturb Better Paseo neutral slot hosting
+    settings = { ...settings, respectVividFold: false };
+    controller.sync();
+    assert.equal(neutralProviderActive, true);
+    assert.equal(transformerActive, false);
+    assert.equal(controller.hasActiveTransformer(), false);
+
+    // Disabling plugin tears down both slot providers cleanly
+    settings = { ...settings, enabled: false };
+    controller.sync();
+    assert.equal(vividProviderActive, false);
+    assert.equal(neutralProviderActive, false);
+    assert.equal(neutralRegistry.getActiveProvider(), null);
+    assert.equal(transformerActive, false);
+
+    // Re-enabling while Better Paseo still hosts keeps transformer yielded and restores providers
+    settings = { ...settings, enabled: true };
+    controller.sync();
+    assert.equal(vividProviderActive, true);
+    assert.equal(neutralProviderActive, true);
+    assert.equal(transformerActive, false);
+
+    // Better Paseo disables chatEnabled / unmounts -> standalone transformer restores immediately
+    releaseBetterPaseo();
+    assert.equal(neutralRegistry.hasActiveHost(), false);
+    assert.equal(transformerActive, true);
+    assert.equal(controller.hasActiveTransformer(), true);
+
+    // Dispose cleans up both slot providers and unsubscribes from neutral registry
+    controller.dispose();
+    assert.equal(vividProviderActive, false);
+    assert.equal(neutralProviderActive, false);
+    assert.equal(transformerActive, false);
+    const releaseAfterDispose = neutralRegistry.registerHost("better-paseo");
+    releaseAfterDispose();
+    assert.equal(transformerActive, false);
+  });
+
+  it("unregisters both Vivid and neutral slot providers on unscoped multi-host conflict and recovers cleanly", () => {
+    const vividRegistry = getReasoningBodySlotRegistry();
+    const neutralRegistry = getNeutralReasoningBodySlotRegistry();
+    const releaseBetterPaseo = neutralRegistry.registerHost("better-paseo");
+
+    const settings: DynamicContributionSettings = {
+      enabled: true,
+      respectVividFold: true,
+      showComposerToggle: false,
+    };
+
+    const instanceA = allocateSlotInstanceId("paseo-thinking-translate");
+    const instanceB = allocateSlotInstanceId("paseo-thinking-translate");
+
+    const untrackA = trackLocalSlotInstance("paseo-thinking-translate", instanceA);
+    const controllerA = createContributionSyncController({
+      getValues: () => settings,
+      slotRegistry: vividRegistry,
+      neutralSlotRegistry: neutralRegistry,
+      providerId: "paseo-thinking-translate",
+      instanceId: instanceA,
+      registerSlotProvider: () =>
+        vividRegistry.registerProvider({
+          id: "paseo-thinking-translate",
+          priority: 10,
+          instanceId: instanceA,
+          Component: DummyComponent,
+        }),
+      registerNeutralSlotProvider: () =>
+        neutralRegistry.registerProvider({
+          id: "paseo-thinking-translate",
+          priority: 10,
+          instanceId: instanceA,
+          Component: DummyComponent,
+        }),
+      registerTransformer: () => () => {},
+      registerComposerItem: () => () => {},
+      nudge: () => {},
+    });
+
+    // Single unscoped instance -> uses Better Paseo neutral slot and yields standalone transformer
+    controllerA.sync();
+    assert.equal(vividRegistry.getActiveProvider()?.instanceId, instanceA);
+    assert.equal(neutralRegistry.getActiveProvider()?.instanceId, instanceA);
+    assert.equal(controllerA.hasActiveTransformer(), false);
+
+    // Second unscoped instance connects -> both hosts unregister from BOTH registries and fall back to standalone
+    const untrackB = trackLocalSlotInstance("paseo-thinking-translate", instanceB);
+    const controllerB = createContributionSyncController({
+      getValues: () => settings,
+      slotRegistry: vividRegistry,
+      neutralSlotRegistry: neutralRegistry,
+      providerId: "paseo-thinking-translate",
+      instanceId: instanceB,
+      registerSlotProvider: () =>
+        vividRegistry.registerProvider({
+          id: "paseo-thinking-translate",
+          priority: 10,
+          instanceId: instanceB,
+          Component: DummyComponent,
+        }),
+      registerNeutralSlotProvider: () =>
+        neutralRegistry.registerProvider({
+          id: "paseo-thinking-translate",
+          priority: 10,
+          instanceId: instanceB,
+          Component: DummyComponent,
+        }),
+      registerTransformer: () => () => {},
+      registerComposerItem: () => () => {},
+      nudge: () => {},
+    });
+    controllerB.sync();
+
+    assert.equal(vividRegistry.getActiveProvider(), null);
+    assert.equal(neutralRegistry.getActiveProvider(), null);
+    assert.equal(controllerA.hasActiveTransformer(), true);
+    assert.equal(controllerB.hasActiveTransformer(), true);
+
+    // Second instance unmounts -> Host A recovers both slot providers and yields standalone transformer again
+    controllerB.dispose();
+    untrackB();
+    assert.equal(vividRegistry.getActiveProvider()?.instanceId, instanceA);
+    assert.equal(neutralRegistry.getActiveProvider()?.instanceId, instanceA);
+    assert.equal(controllerA.hasActiveTransformer(), false);
+
+    controllerA.dispose();
+    untrackA();
+    assert.equal(vividRegistry.getActiveProvider(), null);
+    assert.equal(neutralRegistry.getActiveProvider(), null);
+    releaseBetterPaseo();
   });
 });
 

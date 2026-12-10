@@ -35,10 +35,10 @@ function resolveErrorSummary(
 }
 
 /**
- * Embedded reasoning translation body mounted inside vivid-activity's expanded details slot.
- * Renders translated text back through Vivid's native renderDefault({ text, phase: "complete" })
- * engine so numbered steps, checkmarks, vertical connectors, 12px typography, and scroll limits
- * stay 100% consistent with Vivid Activity.
+ * Embedded reasoning translation body mounted inside host reasoning body slots
+ * (Vivid Activity's `reasoning` surface and Better Paseo's `reasoning` / narrow `intent` surfaces).
+ * Renders translated text back through the host's native renderDefault(...) engine so
+ * typography, font scaling, step rails, and text selection stay consistent with the host.
  */
 export function EmbeddedThinkingBody({
   agentId,
@@ -46,6 +46,7 @@ export function EmbeddedThinkingBody({
   phase,
   theme,
   layout,
+  surface = "reasoning",
   renderDefault,
 }: ReasoningBodySlotProps) {
   const { t } = useTranslation(messages);
@@ -53,6 +54,7 @@ export function EmbeddedThinkingBody({
   const runtime = useClientRuntime();
   const { values: settings } = useRuntimeSettingsValues();
   const isStreaming = phase === "streaming";
+  const isIntentSurface = surface === "intent";
 
   const overrideCache = runtime.settingsStore.cardOverrideCache;
   const completedOverrideKey = useMemo(
@@ -180,76 +182,86 @@ export function EmbeddedThinkingBody({
         root: {
           minWidth: 0,
         },
-        toolbar: {
-          minHeight: 28,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: layout.compact ? 6 : 8,
-          paddingHorizontal: 8,
-          paddingVertical: 4,
-          backgroundColor: theme.colors.surface1,
-          borderBottomWidth: 1,
-          borderBottomColor: theme.colors.border,
-        },
+        toolbar: isIntentSurface
+          ? {
+              minHeight: 22,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 4,
+              marginBottom: 4,
+            }
+          : {
+              minHeight: 28,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: layout.compact ? 6 : 8,
+              paddingHorizontal: 8,
+              paddingVertical: 4,
+              backgroundColor: theme.colors.surface1,
+              borderBottomWidth: 1,
+              borderBottomColor: theme.colors.border,
+            },
         toolbarLeft: {
           flexDirection: "row",
           alignItems: "center",
-          gap: 8,
+          gap: isIntentSurface ? 4 : 8,
           flexShrink: 1,
           minWidth: 0,
         },
         toolbarRight: {
           flexDirection: "row",
           alignItems: "center",
-          gap: layout.compact ? 6 : 8,
+          gap: isIntentSurface ? 4 : layout.compact ? 6 : 8,
         },
         statusRow: {
           flexDirection: "row",
           alignItems: "center",
-          gap: 8,
+          gap: isIntentSurface ? 4 : 8,
           minWidth: 0,
         },
         iconRail: {
-          width: 14,
+          width: isIntentSurface ? 12 : 14,
           alignItems: "center",
           justifyContent: "center",
           flexShrink: 0,
         },
         statusText: {
           color: theme.colors.foregroundMuted,
-          fontSize: 11,
+          fontSize: isIntentSurface ? 10 : 11,
           fontWeight: "500",
         },
         manualChip: {
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
+          gap: isIntentSurface ? 3 : 4,
           backgroundColor: theme.colors.surface0,
           borderColor: theme.colors.border,
           borderWidth: 1,
-          borderRadius: 5,
-          paddingHorizontal: 7,
-          paddingVertical: 2,
+          borderRadius: isIntentSurface ? 4 : 5,
+          paddingHorizontal: isIntentSurface ? 5 : 7,
+          paddingVertical: isIntentSurface ? 1.5 : 2,
         },
         manualChipText: {
           color: theme.colors.foreground,
-          fontSize: 11,
+          fontSize: isIntentSurface ? 10 : 11,
           fontWeight: "500",
         },
         segmentGroup: {
           flexDirection: "row",
           alignItems: "center",
           backgroundColor: theme.colors.surface2,
-          borderRadius: 6,
-          padding: 2,
-          gap: 2,
+          borderRadius: isIntentSurface ? 5 : 6,
+          padding: isIntentSurface ? 1.5 : 2,
+          gap: isIntentSurface ? 1.5 : 2,
         },
         segmentButton: {
-          paddingHorizontal: layout.compact ? 6 : 7,
-          paddingVertical: 2,
-          borderRadius: 4,
+          paddingHorizontal: isIntentSurface ? 5 : layout.compact ? 6 : 7,
+          paddingVertical: isIntentSurface ? 1.5 : 2,
+          borderRadius: isIntentSurface ? 3.5 : 4,
           borderWidth: 1,
           borderColor: theme.colors.surface2,
         },
@@ -259,12 +271,12 @@ export function EmbeddedThinkingBody({
         },
         segmentText: {
           color: theme.colors.foregroundMuted,
-          fontSize: 11,
+          fontSize: isIntentSurface ? 10 : 11,
           fontWeight: "500",
         },
         segmentTextActive: {
           color: theme.colors.foreground,
-          fontSize: 11,
+          fontSize: isIntentSurface ? 10 : 11,
           fontWeight: "600",
         },
         ghostButton: {
@@ -272,8 +284,8 @@ export function EmbeddedThinkingBody({
           alignItems: "center",
           justifyContent: "center",
           gap: 4,
-          paddingLeft: 4,
-          paddingRight: 0,
+          paddingLeft: isIntentSurface ? 3 : 4,
+          paddingRight: isIntentSurface ? 2 : 0,
           paddingVertical: 2,
         },
         ghostButtonText: {
@@ -293,6 +305,11 @@ export function EmbeddedThinkingBody({
           borderTopWidth: 1,
           borderTopColor: theme.colors.border,
         },
+        intentBilingualDivider: {
+          height: 1,
+          backgroundColor: theme.colors.border,
+          marginVertical: 6,
+        },
         originalLabel: {
           color: theme.colors.foregroundMuted,
           fontSize: 11,
@@ -304,17 +321,21 @@ export function EmbeddedThinkingBody({
           minWidth: 0,
           opacity: 0.72,
         },
-        errorWrap: {
-          paddingHorizontal: 8,
-          paddingTop: 8,
-        },
+        errorWrap: isIntentSurface
+          ? {
+              marginBottom: 6,
+            }
+          : {
+              paddingHorizontal: 8,
+              paddingTop: 8,
+            },
         errorBanner: {
           backgroundColor: theme.colors.surface2,
           borderColor: theme.colors.statusDanger,
           borderWidth: 1,
-          borderRadius: 8,
-          paddingHorizontal: layout.compact ? 9 : 10,
-          paddingVertical: 7,
+          borderRadius: isIntentSurface ? 6 : 8,
+          paddingHorizontal: isIntentSurface ? 8 : layout.compact ? 9 : 10,
+          paddingVertical: isIntentSurface ? 6 : 7,
           gap: 5,
         },
         errorHeaderRow: {
@@ -324,14 +345,14 @@ export function EmbeddedThinkingBody({
         },
         errorTitle: {
           color: theme.colors.statusDanger,
-          fontSize: 11.5,
+          fontSize: isIntentSurface ? 11 : 11.5,
           fontWeight: "600",
           flex: 1,
         },
         errorMessage: {
           color: theme.colors.foregroundMuted,
-          fontSize: 11,
-          lineHeight: 15,
+          fontSize: isIntentSurface ? 10.5 : 11,
+          lineHeight: isIntentSurface ? 14 : 15,
         },
         errorActions: {
           flexDirection: "row",
@@ -353,7 +374,7 @@ export function EmbeddedThinkingBody({
           fontWeight: "600",
         },
       }),
-    [theme, layout.compact],
+    [theme, layout.compact, isIntentSurface],
   );
 
   return (
@@ -363,7 +384,11 @@ export function EmbeddedThinkingBody({
           {isTranslating ? (
             <View style={styles.statusRow}>
               <View style={styles.iconRail}>
-                <Icon name="Sparkles" size={11} color={theme.colors.foregroundMuted} />
+                <Icon
+                  name="Sparkles"
+                  size={isIntentSurface ? 10 : 11}
+                  color={theme.colors.foregroundMuted}
+                />
               </View>
               <Text style={styles.statusText} numberOfLines={1}>
                 {phase === "streaming"
@@ -383,13 +408,21 @@ export function EmbeddedThinkingBody({
               onPress={translation.translateNow}
               style={styles.manualChip}
             >
-              <Icon name="Languages" size={11} color={theme.colors.foreground} />
+              <Icon
+                name="Languages"
+                size={isIntentSurface ? 10 : 11}
+                color={theme.colors.foreground}
+              />
               <Text style={styles.manualChipText}>{manualTranslateLabel}</Text>
             </Pressable>
           ) : (
             <View style={styles.statusRow}>
               <View style={styles.iconRail}>
-                <Icon name="Languages" size={11} color={theme.colors.foregroundMuted} />
+                <Icon
+                  name="Languages"
+                  size={isIntentSurface ? 10 : 11}
+                  color={theme.colors.foregroundMuted}
+                />
               </View>
               <Text style={styles.statusText} numberOfLines={1}>
                 {viewLabels[effectiveDisplayMode]}
@@ -424,8 +457,12 @@ export function EmbeddedThinkingBody({
             onPress={handleCopy}
             style={styles.ghostButton}
           >
-            <Icon name="Copy" size={11} color={theme.colors.foregroundMuted} />
-            {!layout.compact ? (
+            <Icon
+              name="Copy"
+              size={isIntentSurface ? 10.5 : 11}
+              color={theme.colors.foregroundMuted}
+            />
+            {!isIntentSurface && !layout.compact ? (
               <Text style={styles.ghostButtonText}>{t("card.copyAction")}</Text>
             ) : null}
           </Pressable>
@@ -471,29 +508,49 @@ export function EmbeddedThinkingBody({
       ) : null}
 
       {effectiveDisplayMode === "original" ? (
-        <View style={styles.bodyWrap}>{renderDefault()}</View>
+        <View style={styles.bodyWrap}>
+          {isIntentSurface ? renderDefault({ text, phase }) : renderDefault()}
+        </View>
       ) : effectiveDisplayMode === "translated" ? (
         translation.hasTranslation ? (
           <View style={styles.bodyWrap}>
             {renderDefault({ text: normalizedTranslated, phase: "complete" })}
           </View>
         ) : (
-          <View style={styles.loadingFallback}>{renderDefault()}</View>
+          <View style={styles.loadingFallback}>
+            {isIntentSurface ? renderDefault({ text, phase }) : renderDefault()}
+          </View>
         )
       ) : translation.skipped ? (
-        <View style={styles.bodyWrap}>{renderDefault()}</View>
+        <View style={styles.bodyWrap}>
+          {isIntentSurface ? renderDefault({ text, phase }) : renderDefault()}
+        </View>
       ) : translation.hasTranslation ? (
-        <>
-          <View style={styles.bodyWrap}>
-            {renderDefault({ text: normalizedTranslated, phase: "complete" })}
-          </View>
-          <View style={styles.bilingualDivider}>
-            <Text style={styles.originalLabel}>{t("card.originalSectionLabel")}</Text>
-            <View style={styles.bilingualOriginal}>{renderDefault()}</View>
-          </View>
-        </>
+        isIntentSurface ? (
+          <>
+            <View style={styles.bodyWrap}>
+              {renderDefault({ text: normalizedTranslated, phase: "complete" })}
+            </View>
+            <View style={styles.intentBilingualDivider} />
+            <View style={styles.bilingualOriginal}>
+              {renderDefault({ text, phase: "complete" })}
+            </View>
+          </>
+        ) : (
+          <>
+            <View style={styles.bodyWrap}>
+              {renderDefault({ text: normalizedTranslated, phase: "complete" })}
+            </View>
+            <View style={styles.bilingualDivider}>
+              <Text style={styles.originalLabel}>{t("card.originalSectionLabel")}</Text>
+              <View style={styles.bilingualOriginal}>{renderDefault()}</View>
+            </View>
+          </>
+        )
       ) : (
-        <View style={styles.loadingFallback}>{renderDefault()}</View>
+        <View style={styles.loadingFallback}>
+          {isIntentSurface ? renderDefault({ text, phase }) : renderDefault()}
+        </View>
       )}
     </View>
   );

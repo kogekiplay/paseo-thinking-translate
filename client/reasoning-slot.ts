@@ -5,6 +5,10 @@ export const REASONING_BODY_SLOT_SYMBOL = Symbol.for(
   "paseo.vividActivity.reasoningBodySlot.v1",
 );
 
+export const NEUTRAL_REASONING_BODY_SLOT_SYMBOL = Symbol.for(
+  "paseo.reasoningBodySlot.v1",
+);
+
 export const SLOT_INSTANCES_SYMBOL = Symbol.for(
   "paseo.thinkingTranslate.slotInstances.v1",
 );
@@ -27,6 +31,7 @@ export interface ReasoningBodySlotProps {
     readonly compact: boolean;
     readonly platform: "ios" | "android" | "web";
   };
+  readonly surface?: "reasoning" | "intent";
   readonly timestamp: Date;
   readonly renderDefault: (override?: ReasoningBodyRenderOverride) => ReactNode;
 }
@@ -383,13 +388,21 @@ export function canUseSlotForInstance(
   return registry.hasActiveHost();
 }
 
-export function getReasoningBodySlotRegistry(): ReasoningBodySlotRegistry {
+function getOrCreateReasoningBodySlotRegistry(slotSymbol: symbol): ReasoningBodySlotRegistry {
   const hostGlobal = globalThis as Record<PropertyKey, unknown>;
-  const existing = hostGlobal[REASONING_BODY_SLOT_SYMBOL];
+  const existing = hostGlobal[slotSymbol];
   if (isValidRegistry(existing)) {
     return existing;
   }
   const created = createReasoningBodySlotRegistry();
-  hostGlobal[REASONING_BODY_SLOT_SYMBOL] = created;
+  hostGlobal[slotSymbol] = created;
   return created;
+}
+
+export function getReasoningBodySlotRegistry(): ReasoningBodySlotRegistry {
+  return getOrCreateReasoningBodySlotRegistry(REASONING_BODY_SLOT_SYMBOL);
+}
+
+export function getNeutralReasoningBodySlotRegistry(): ReasoningBodySlotRegistry {
+  return getOrCreateReasoningBodySlotRegistry(NEUTRAL_REASONING_BODY_SLOT_SYMBOL);
 }

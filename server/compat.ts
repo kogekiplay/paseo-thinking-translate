@@ -4,16 +4,21 @@ import { join } from "node:path";
 import type { RpcOutput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
-import type { compatFoldKeysRpc, VividCompatStatus } from "../shared/contracts.ts";
+import type { compatFoldKeysRpc, VividCompatStatus, VividCompatStatusSchema } from "../shared/contracts.ts";
 import { reasoningFoldKey } from "../shared/text.ts";
 import { hasErrorCode } from "./storage.ts";
 
 const VIVID_ID = "vivid-activity";
+const BETTER_PASEO_ID = "better-paseo";
 const PAGE_SIZE = 250;
-const UNKNOWN_PREFERENCES = {
+const UNKNOWN_VIVID_PREFERENCES = {
   vividFoldEnabled: false,
   vividTakeoverScope: null,
   vividThinkingExpansion: null,
+} as const;
+const UNKNOWN_BETTER_PASEO_PREFERENCES = {
+  betterPaseoChatEnabled: false,
+  betterPaseoTimelineLevel: null,
 } as const;
 
 const displaySettings = z.object({
@@ -24,6 +29,11 @@ const displaySettings = z.object({
   }).default({ thinking: "latest" }),
 });
 const displayEnvelope = z.object({ version: z.literal(1), values: displaySettings.nullable() });
+const presentationSettings = z.object({
+  chatEnabled: z.boolean().default(true),
+  timelineLevel: z.enum(["simple", "standard", "detailed"]).default("standard"),
+});
+const presentationEnvelope = z.object({ version: z.literal(1), values: presentationSettings.nullable() });
 const enabledPlugin = z.object({ enabled: z.boolean().optional(), disabled: z.boolean().optional() });
 
 export function paseoHomeDirectory(): string {
@@ -36,7 +46,7 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function isVividConfiguredEnabled(paseoHome: string): boolean {
+function isPluginConfiguredEnabled(paseoHome: string, pluginId: string): boolean {
   try {
     const config = asRecord(JSON.parse(readFileSync(join(paseoHome, "config.json"), "utf8")));
     if (config.pluginsEnabled !== true) return false;
@@ -44,9 +54,9 @@ function isVividConfiguredEnabled(paseoHome: string): boolean {
     const entry = Array.isArray(plugins)
       ? plugins.find((candidate: unknown) => {
           const record = asRecord(candidate);
-          return record.id === VIVID_ID || record.pluginId === VIVID_ID;
+          return record.id === pluginId || record.pluginId === pluginId;
         })
-      : asRecord(plugins)[VIVID_ID];
+      : asRecord(plugins)[pluginId];
     const parsed = enabledPlugin.safeParse(entry);
     return parsed.success && parsed.data.enabled !== false && parsed.data.disabled !== true;
   } catch {
@@ -54,10 +64,9 @@ function isVividConfiguredEnabled(paseoHome: string): boolean {
   }
 }
 
-/** Reads the configured installation and the host-scoped display settings. */
-export function readVividCompatStatus(paseoHome = paseoHomeDirectory()): VividCompatStatus {
-  if (!isVividConfiguredEnabled(paseoHome)) {
-    return { vividInstalled: false, ...UNKNOWN_PREFERENCES };
+function readVividStatus(paseoHome: string) {
+  if (!isPluginConfiguredEnabled(paseoHome, VIVID_ID)) {
+    return { vividInstalled: false, ...UNKNOWN_VIVID_PREFERENCES };
   }
 
   let values: z.output<typeof displaySettings>;
@@ -65,7 +74,7 @@ export function readVividCompatStatus(paseoHome = paseoHomeDirectory()): VividCo
     const settings = readFileSync(join(paseoHome, "plugin-settings", VIVID_ID, "display.json"), "utf8");
     values = displayEnvelope.parse(JSON.parse(settings)).values ?? displaySettings.parse({});
   } catch (error) {
-    if (!hasErrorCode(error, "ENOENT")) return { vividInstalled: true, ...UNKNOWN_PREFERENCES };
+    if (!hasErrorCode(error, "ENOENT")) return { vividInstalled: true, ...UNKNOWN_VIVID_PREFERENCES };
     values = displaySettings.parse({});
   }
   const thinking = values.expansion.thinking;
@@ -76,6 +85,33 @@ export function readVividCompatStatus(paseoHome = paseoHomeDirectory()): VividCo
     // Reasoning is a settled, non-failed row in the fold index.
     vividThinkingExpansion: thinking === "failures" ? "never" : thinking,
   };
+}
+
+function readBetterPaseoStatus(paseoHome: string) {
+  if (!isPluginConfiguredEnabled(paseoHome, BETTER_PASEO_ID)) {
+    return { betterPaseoInstalled: false, ...UNKNOWN_BETTER_PASEO_PREFERENCES };
+  }
+
+  let values: z.output<typeof presentationSettings>;
+  try {
+    const settings = readFileSync(join(paseoHome, "plugin-settings", BETTER_PASEO_ID, "presentation.json"), "utf8");
+    values = presentationEnvelope.parse(JSON.parse(settings)).values ?? presentationSettings.parse({});
+  } catch (error) {
+    if (!hasErrorCode(error, "ENOENT")) {
+      return { betterPaseoInstalled: true, ...UNKNOWN_BETTER_PASEO_PREFERENCES };
+    }
+    values = presentationSettings.parse({});
+  }
+  return {
+    betterPaseoInstalled: true,
+    betterPaseoChatEnabled: values.chatEnabled,
+    betterPaseoTimelineLevel: values.timelineLevel,
+  };
+}
+
+/** Reads the configured installations and their host-scoped settings. */
+export function readVividCompatStatus(paseoHome = paseoHomeDirectory()): z.output<typeof VividCompatStatusSchema> {
+  return { ...readVividStatus(paseoHome), ...readBetterPaseoStatus(paseoHome) };
 }
 
 type Scope = "all" | "reasoning";

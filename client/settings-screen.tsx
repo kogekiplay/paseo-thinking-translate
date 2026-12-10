@@ -16,7 +16,14 @@ import {
   useToast,
   type SettingsInputHandle,
 } from "@getpaseo/plugin/client/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   cacheClearRpc,
@@ -49,6 +56,7 @@ import {
   type TranslationSettingsValues,
 } from "../shared/settings.ts";
 import { messages } from "./messages.ts";
+import { getNeutralReasoningBodySlotRegistry } from "./reasoning-slot.ts";
 import { useClientRuntime, useRuntimeVividCompatStatus } from "./runtime-context.tsx";
 import {
   areProviderDraftsEqual,
@@ -93,6 +101,21 @@ function ReadySettingsContent({
   const toast = useToast();
   const runtime = useClientRuntime();
   const vividStatus = useRuntimeVividCompatStatus();
+
+  const neutralSlotRegistry = useMemo(() => getNeutralReasoningBodySlotRegistry(), []);
+  const subscribeNeutralSlot = useCallback(
+    (listener: () => void) => neutralSlotRegistry.subscribe(listener),
+    [neutralSlotRegistry],
+  );
+  const getNeutralSlotActive = useCallback(
+    () => neutralSlotRegistry.hasActiveHost(runtime.hostId),
+    [neutralSlotRegistry, runtime.hostId],
+  );
+  const neutralSlotActive = useSyncExternalStore(
+    subscribeNeutralSlot,
+    getNeutralSlotActive,
+    getNeutralSlotActive,
+  );
 
   const fetchCredentialStatus = useRpc(credentialStatusRpc);
   const saveCredential = useRpc(credentialSetRpc);
@@ -699,6 +722,44 @@ function ReadySettingsContent({
       : t("settings.display.respectVividFoldHintInactive");
   }, [vividStatus.vividInstalled, vividStatus.vividFoldEnabled, t]);
 
+  const betterPaseoSummary = useMemo(() => {
+    if (!vividStatus.betterPaseoInstalled) {
+      return null;
+    }
+    if (vividStatus.betterPaseoChatEnabled && neutralSlotActive) {
+      const level =
+        vividStatus.betterPaseoTimelineLevel === "simple"
+          ? t("settings.display.betterPaseoLevelSimple")
+          : vividStatus.betterPaseoTimelineLevel === "standard"
+            ? t("settings.display.betterPaseoLevelStandard")
+            : vividStatus.betterPaseoTimelineLevel === "detailed"
+              ? t("settings.display.betterPaseoLevelDetailed")
+              : null;
+      return {
+        text: level
+          ? t("settings.display.betterPaseoStatusConnected", { level })
+          : t("settings.display.betterPaseoStatusConnectedNoLevel"),
+        tone: "success" as const,
+      };
+    }
+    if (vividStatus.betterPaseoChatEnabled) {
+      return {
+        text: t("settings.display.betterPaseoStatusSlotRequired"),
+        tone: "warning" as const,
+      };
+    }
+    return {
+      text: t("settings.display.betterPaseoStatusInactive"),
+      tone: "muted" as const,
+    };
+  }, [
+    vividStatus.betterPaseoInstalled,
+    vividStatus.betterPaseoChatEnabled,
+    vividStatus.betterPaseoTimelineLevel,
+    neutralSlotActive,
+    t,
+  ]);
+
   const providerOptions = useMemo(
     () =>
       [
@@ -974,6 +1035,21 @@ function ReadySettingsContent({
             disabled={settings.saving}
             onValueChange={(respectVividFold) => void saveImmediate({ respectVividFold })}
           />
+          {vividStatus.betterPaseoInstalled && betterPaseoSummary ? (
+            <SettingsRow label={t("settings.display.betterPaseoStatusLabel")}>
+              <Text
+                style={
+                  betterPaseoSummary.tone === "success"
+                    ? styles.statusTextSuccess
+                    : betterPaseoSummary.tone === "warning"
+                      ? styles.statusTextWarning
+                      : styles.statusTextMuted
+                }
+              >
+                {betterPaseoSummary.text}
+              </Text>
+            </SettingsRow>
+          ) : null}
           <SettingsSwitch
             label={t("settings.display.showComposerToggleLabel")}
             hint={t("settings.display.showComposerToggleHint")}

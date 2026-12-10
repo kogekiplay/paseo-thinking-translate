@@ -37,6 +37,9 @@ const DEFAULT_VIVID_COMPAT_STATUS: VividCompatStatus = {
   vividFoldEnabled: false,
   vividTakeoverScope: null,
   vividThinkingExpansion: null,
+  betterPaseoInstalled: false,
+  betterPaseoChatEnabled: false,
+  betterPaseoTimelineLevel: null,
 };
 
 interface AgentFoldEntry {
@@ -217,7 +220,10 @@ export function createVividCompatStore(
       const statusChanged =
         foldChanged ||
         next.vividInstalled !== compatStatus.vividInstalled ||
-        next.vividThinkingExpansion !== compatStatus.vividThinkingExpansion;
+        next.vividThinkingExpansion !== compatStatus.vividThinkingExpansion ||
+        next.betterPaseoInstalled !== compatStatus.betterPaseoInstalled ||
+        next.betterPaseoChatEnabled !== compatStatus.betterPaseoChatEnabled ||
+        next.betterPaseoTimelineLevel !== compatStatus.betterPaseoTimelineLevel;
 
       compatStatus = next;
 
@@ -372,7 +378,11 @@ export function createVividCompatStore(
             if (message.type !== "status") return;
             if (message.payload.status !== "plugin_settings_changed") return;
             const pluginId = message.payload.pluginId;
-            if (typeof pluginId === "string" && pluginId !== "vivid-activity") {
+            if (
+              typeof pluginId === "string" &&
+              pluginId !== "vivid-activity" &&
+              pluginId !== "better-paseo"
+            ) {
               return;
             }
             void refreshStatus();
